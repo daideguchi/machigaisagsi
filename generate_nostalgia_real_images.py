@@ -44,67 +44,72 @@ ITEM_SPECS: tuple[ItemSpec, ...] = (
         slug="kurodenwa",
         title_ja="黒電話",
         prompt=(
-            "Create an ultra-detailed studio product photo of a vintage Japanese rotary phone"
-            " from the 1960s. Present the phone alone, with all cords visible, top-down lighting"
-            " and subtle soft shadows directly beneath the object. Deliver it as a photorealistic"
-            " PNG with a fully transparent background (no backdrop, no gradient, no floor),"
-            " no text, and sharp focus on authentic materials."
+            "Create an ultra-sharp, high-contrast studio product photo of a vintage Japanese rotary phone"
+            " from the 1960s. Use professional lighting with rim lighting to enhance edges and definition."
+            " Rich black color with vibrant metallic accents, all cords clearly visible. Sharp focus with"
+            " enhanced contrast and saturated colors. Deliver as a crystal-clear PNG with perfectly"
+            " transparent background, no backdrop, crisp edges, and maximum visual clarity for easy recognition."
         ),
     ),
     ItemSpec(
         slug="chabudai",
         title_ja="ちゃぶ台",
         prompt=(
-            "Produce a high-resolution product photograph of a classic round wooden chabudai table"
-            " used in Japanese homes of the 1960s. Show the entire table from a slightly elevated"
-            " three-quarter view, clean lacquered wood, no props. PNG output must have a transparent"
-            " background, studio lighting, and no drop shadows beyond a subtle contact shadow."
+            "Produce a high-contrast, vibrant product photograph of a classic round wooden chabudai table"
+            " from Japanese homes of the 1960s. Rich warm wood tones with enhanced grain visibility,"
+            " sharp edges, and professional studio lighting with rim lighting. Three-quarter elevated view"
+            " with perfect edge definition. PNG with crystal-clear transparent background and maximum"
+            " visual contrast for optimal recognition."
         ),
     ),
     ItemSpec(
         slug="soroban",
         title_ja="そろばん",
         prompt=(
-            "Generate a crisp product photo of a traditional Japanese soroban abacus with wooden frame"
-            " and dark beads. Capture from an angled top view so rows are visible. Provide as a PNG"
-            " with alpha transparency, isolated on a transparent background, no reflections, no text."
+            "Generate a razor-sharp, high-contrast product photo of a traditional Japanese soroban abacus"
+            " with rich wooden frame and dark contrasting beads. Enhanced lighting to show clear bead"
+            " definition and frame details. Angled top view with all rows clearly visible. Vibrant colors,"
+            " sharp edges, perfect transparency, and maximum visual clarity for instant recognition."
         ),
     ),
     ItemSpec(
         slug="hashira_dokei",
         title_ja="柱時計",
         prompt=(
-            "Photorealistic depiction of a vintage pendulum wall clock (hashira dokei)."
-            " Show the wooden case, glass front, and brass pendulum. Present the object straight-on"
-            " with even studio lighting. Output PNG must have a transparent background and no wall"
-            " or mounting hardware."
+            "Create a high-definition, enhanced-contrast photo of a vintage pendulum wall clock (hashira dokei)."
+            " Rich wooden case with vibrant brass pendulum, crystal-clear glass front, sharp clock face details."
+            " Professional lighting with rim lighting for maximum edge definition. Straight-on view with"
+            " perfect transparency and enhanced visual contrast for easy identification."
         ),
     ),
     ItemSpec(
         slug="record_player",
         title_ja="レコードプレーヤー",
         prompt=(
-            "Create a realistic studio photo of a mid-century Japanese record player with open lid,"
-            " black turntable, and wooden veneer body. Include a vinyl record on the platter."
-            " Deliver as a transparent-background PNG, clean product shot, no surrounding environment."
+            "Create a vibrant, high-contrast studio photo of a mid-century Japanese record player with open lid."
+            " Rich wooden veneer body, sharp black turntable, colorful vinyl record on platter. Enhanced"
+            " lighting with rim lighting for clear edge definition. Maximum color saturation and contrast"
+            " with crystal-clear transparent background for optimal visual recognition."
         ),
     ),
     ItemSpec(
         slug="hibachi",
         title_ja="火鉢",
         prompt=(
-            "Produce a lifelike product photo of a traditional Japanese hibachi charcoal brazier"
-            " with ceramic body and metal grate visible. Capture from a slight angle, polished studio"
-            " lighting, and output as a PNG with fully transparent background, no extra objects."
+            "Produce a sharp, high-contrast product photo of a traditional Japanese hibachi charcoal brazier."
+            " Rich ceramic body colors with clearly visible metal grate details. Enhanced studio lighting"
+            " with rim lighting for perfect edge definition. Vibrant colors, sharp focus, and maximum"
+            " contrast with transparent background for easy visual identification."
         ),
     ),
     ItemSpec(
         slug="sentou_oke",
         title_ja="銭湯桶",
         prompt=(
-            "Generate a high-quality product photograph of a classic hinoki wooden bath bucket"
-            " (sentou oke) used in Japanese public baths. Show the bucket from a front angle with"
-            " smooth wood grain. PNG output must have transparent background, no labels, no props."
+            "Generate a crystal-clear, high-contrast photograph of a classic hinoki wooden bath bucket"
+            " (sentou oke). Rich wood grain with enhanced texture visibility, vibrant natural wood colors."
+            " Professional lighting with rim lighting for sharp edge definition. Front angle view with"
+            " maximum visual clarity and perfect transparent background for optimal recognition."
         ),
     ),
 )
@@ -133,9 +138,9 @@ def decode_image_data(payload: dict) -> bytes:
 
 def make_transparent(
     image_bytes: bytes,
-    base_tolerance: int = 22,
-    soften: int = 18,
-    white_floor: int = 248,
+    base_tolerance: int = 15,
+    soften: int = 12,
+    white_floor: int = 250,
 ) -> bytes:
     with Image.open(BytesIO(image_bytes)) as img:
         rgba = img.convert("RGBA")
@@ -180,7 +185,7 @@ def generate_image(api_url: str, prompt: str, retries: int = 4, backoff: float =
                 "role": "user",
                 "parts": [
                     {
-                        "text": prompt + " Make sure the background remains fully transparent."
+                        "text": prompt + " CRITICAL: Generate on pure white background for perfect transparency processing. No gradients, shadows, or textures in background area. Object must have clear, sharp edges with high contrast against white background."
                     }
                 ],
             }
