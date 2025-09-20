@@ -1,0 +1,706 @@
+よくスクリーンで画像が動いて端まで動いたらランダムの方向・スピードで折り返す動作のuiがあるけど、これ、言語化できる？
+ChatGPT:
+思考時間: 16s
+
+もちろん。一般に「DVDロゴみたいに跳ね返る動き」は、物理の境界反射をベースに、衝突のたび方向・速度にランダム性を加えるUIパターンです。以下のように言語化（仕様化）できます。
+
+名称（通称）
+
+ランダム反射バウンス（Randomized Boundary Bounce）
+
+スクリーンセーバー系バウンス（DVD bounce）
+
+目的
+
+表示領域内でオブジェクト（画像等）を連続移動させ、境界衝突時に画面内へ戻る方向へ進路変更しつつ、ランダムな方向・速度を与えて生き生きした運動に見せる。
+
+パラメータ
+
+表示領域：Rect(VW, VH)
+
+スプライト：幅高 SW, SH（衝突は外接矩形で判定）
+
+位置（左上 or 中心）：p = (x, y)（ここでは左上で定義）
+
+速度ベクトル：v = (vx, vy)（px/s）
+
+時間刻み：dt（秒）
+
+速度範囲：S_MIN ≤ |v| ≤ S_MAX
+
+ランダム回転最大角：θ_max（例：±20°）
+
+速度ランダム係数：α∈[0,1]（反射後に |v|' = clamp(α|v| + ξ, S_MIN, S_MAX) など）
+
+反射モード：reflect（鏡面的） / random（内向き任意方向に取り直し）
+
+ルール（口頭仕様）
+
+初期化で p を画面内に、v を一様ランダム方向・速度範囲で与える。
+
+毎フレーム p ← p + v * dt。
+
+オブジェクト外接矩形が境界を越えたら衝突とみなし、内向きに進むよう v を更新：
+
+reflect：衝突法線に対して鏡面反射（例：左/右壁なら vx ← -vx、上下壁なら vy ← -vy）。
+その後、方向を ±θ_max で微回転、速度を [S_MIN, S_MAX] でランダム微調整。
+
+random：衝突面の内側半平面に限定して新しい向き v' をランダムサンプリング。速度も [S_MIN, S_MAX] で再サンプル。
+
+数値誤差で埋まり込まないよう、衝突後は境界内へ座標を押し戻す（例：x = clamp(x, 0, VW - SW) など）。
+
+角で同時衝突した場合は両成分を処理（vx と vy の両方反転 or 両方ランダム化）。
+
+トンネリング防止：dt が大きい環境では連続衝突判定か、衝突後に1フレーム衝突クールダウンを入れる。
+
+擬似コード
+init():
+  x,y ← random within [0, VW-SW] × [0, VH-SH]
+  v ← random_direction_with_speed(S_MIN, S_MAX)
+
+loop(dt):
+  x ← x + vx*dt
+  y ← y + vy*dt
+
+  hitXLeft  ← (x < 0)
+  hitXRight ← (x > VW - SW)
+  hitYTop   ← (y < 0)
+  hitYBot   ← (y > VH - SH)
+
+  if hitXLeft or hitXRight or hitYTop or hitYBot:
+    // 座標を境界内に戻す
+    x ← clamp(x, 0, VW - SW)
+    y ← clamp(y, 0, VH - SH)
+
+    if mode == "reflect":
+      if hitXLeft or hitXRight: vx ← -vx
+      if hitYTop  or hitYBot:   vy ← -vy
+      v ← rotate(v, random_uniform(-θ_max, θ_max))
+      s ← clamp(|v|*α + random_jitter(), S_MIN, S_MAX)
+      v ← normalize(v)*s
+    else if mode == "random":
+      allowed_halfplane_normal ← sum of collision normals
+      v ← random_vector_pointing_inside(allowed_halfplane_normal, speed∈[S_MIN,S_MAX])
+
+完全実装例（HTML+JS：<canvas>で画像がランダム反射）
+
+そのまま貼れば動きます。画像URLはお好みに差し替え可。反射モードを reflect / random 切替可能。
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ランダム反射バウンス デモ</title>
+<style>
+  html,body { margin:0; height:100%; background:#0b0e13; color:#e6e6e6; font-family:system-ui, sans-serif; }
+  #wrap { display:grid; place-items:center; height:100%; }
+  canvas { background: #10141c; width: min(90vw, 900px); height: min(60vh, 600px); border:1px solid #233043; border-radius:12px; box-shadow: 0 8px 24px rgba(0,0,0,0.25);}
+  .panel { position:fixed; top:12px; left:12px; background:#121825; border:1px solid #2a3750; padding:10px 12px; border-radius:10px; font-size:14px;}
+  .row { display:flex; gap:8px; align-items:center; margin:6px 0; }
+  label { font-size:12px; opacity:.85; }
+  input[type=range] { width:180px; }
+  select, button { background:#172033; color:#e6e6e6; border:1px solid #2a3750; border-radius:8px; padding:6px 8px; }
+  code { background:#0e1421; padding:2px 6px; border-radius:6px; border:1px solid #22304a; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv" width="900" height="600"></canvas>
+</div>
+
+<div class="panel">
+  <div class="row">
+    <label>モード:</label>
+    <select id="mode">
+      <option value="reflect" selected>reflect（鏡面＋微ランダム）</option>
+      <option value="random">random（内側ランダム）</option>
+    </select>
+  </div>
+  <div class="row">
+    <label>速度下限 S_MIN</label>
+    <input id="smin" type="range" min="20" max="600" value="120" />
+    <span id="sminv">120</span>
+  </div>
+  <div class="row">
+    <label>速度上限 S_MAX</label>
+    <input id="smax" type="range" min="40" max="800" value="260" />
+    <span id="smaxv">260</span>
+  </div>
+  <div class="row">
+    <label>回転±θ_max（度）</label>
+    <input id="tmax" type="range" min="0" max="60" value="18" />
+    <span id="tmaxv">18°</span>
+  </div>
+  <div class="row">
+    <label>α（速度維持比）</label>
+    <input id="alpha" type="range" min="0" max="100" value="75" />
+    <span id="alphav">0.75</span>
+  </div>
+  <div class="row">
+    <button id="reset">初期化</button>
+    <button id="swap">画像切替</button>
+  </div>
+  <div style="opacity:.7;font-size:12px;margin-top:4px;">
+    衝突処理: <code>座標補正 → 反射/再サンプル → 微回転/速度クランプ</code>
+  </div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('cv');
+  const ctx = canvas.getContext('2d');
+
+  // UI
+  const modeSel = document.getElementById('mode');
+  const sminR = document.getElementById('smin');
+  const smaxR = document.getElementById('smax');
+  const tmaxR = document.getElementById('tmax');
+  const alphaR= document.getElementById('alpha');
+  const sminV = document.getElementById('sminv');
+  const smaxV = document.getElementById('smaxv');
+  const tmaxV = document.getElementById('tmaxv');
+  const alphaV= document.getElementById('alphav');
+  const resetBtn = document.getElementById('reset');
+  const swapBtn  = document.getElementById('swap');
+
+  function syncUI(){
+    sminV.textContent = smin();
+    smaxV.textContent = smax();
+    tmaxV.textContent = degMax()+"°";
+    alphaV.textContent= alpha().toFixed(2);
+  }
+  const smin = () => parseFloat(sminR.value);
+  const smax = () => parseFloat(smaxR.value);
+  const degMax = () => parseFloat(tmaxR.value);
+  const radMax = () => degMax() * Math.PI / 180;
+  const alpha = () => parseFloat(alphaR.value)/100;
+
+  sminR.oninput = syncUI; smaxR.oninput = syncUI; tmaxR.oninput = syncUI; alphaR.oninput = syncUI;
+
+  // 画像
+  const images = [
+    "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Logo_DVD.svg/512px-Logo_DVD.svg.png",
+    "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/OOjs_UI_icon_image-rtl.svg/480px-OOjs_UI_icon_image-rtl.svg.png",
+    "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/React-icon.svg/512px-React-icon.svg.png"
+  ];
+  let imgIndex = 0;
+  const sprite = new Image();
+  sprite.src = images[imgIndex];
+
+  // スプライト状態
+  const state = {
+    x: 100, y: 120,
+    vx: 180, vy: 140,
+    SW: 96, SH: 96,
+    mode: "reflect",
+  };
+
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+  function len(vx,vy){ return Math.hypot(vx,vy); }
+  function normalize(vx,vy){
+    const L = Math.hypot(vx,vy) || 1;
+    return [vx/L, vy/L];
+  }
+  function rotate(vx,vy,rad){
+    const c=Math.cos(rad), s=Math.sin(rad);
+    return [vx*c - vy*s, vx*s + vy*c];
+  }
+  function randomIn(a,b){ return a + Math.random()*(b-a); }
+
+  function randomDirSpeed(minSpeed, maxSpeed){
+    const ang = randomIn(0, Math.PI*2);
+    const spd = randomIn(minSpeed, maxSpeed);
+    return [Math.cos(ang)*spd, Math.sin(ang)*spd];
+  }
+
+  function randomDirInside(nx,ny, minSpeed, maxSpeed){
+    // 法線(nx,ny) が「外側向き」だとすると、内側は -n 方向を含む半平面
+    // ここでは内向き半平面に入るまでサンプリングし直す簡便法
+    for(let i=0;i<32;i++){
+      const [vx,vy] = randomDirSpeed(minSpeed, maxSpeed);
+      // 内側条件: v・n < 0 （nが外向き）
+      if(vx*nx + vy*ny < 0) return [vx,vy];
+    }
+    // フォールバック：単純反射方向へ
+    const [vx,vy] = randomDirSpeed(minSpeed, maxSpeed);
+    return [-Math.abs(vx)*nx, -Math.abs(vy)*ny];
+  }
+
+  function init(){
+    state.mode = modeSel.value;
+    // 画像の実サイズがわかればスプライトサイズを合わせる（比率維持）
+    const scale = 0.18; // キャンバスに対して適度な大きさ
+    state.SW = sprite.width ? Math.max(48, sprite.width*scale) : 96;
+    state.SH = sprite.height? Math.max(48, sprite.height*scale): 96;
+
+    state.x = randomIn(0, canvas.width - state.SW);
+    state.y = randomIn(0, canvas.height - state.SH);
+    const [vx,vy] = randomDirSpeed(smin(), smax());
+    state.vx = vx; state.vy = vy;
+    syncUI();
+  }
+
+  resetBtn.onclick = init;
+  swapBtn.onclick  = () => {
+    imgIndex = (imgIndex+1) % images.length;
+    sprite.src = images[imgIndex];
+    sprite.onload = init;
+  };
+  modeSel.onchange = () => { state.mode = modeSel.value; };
+
+  let last = performance.now();
+  function tick(now){
+    const dt = Math.min(0.033, (now - last)/1000); // 33ms上限（トンネリング軽減）
+    last = now;
+
+    // 位置更新
+    state.x += state.vx * dt;
+    state.y += state.vy * dt;
+
+    // 衝突検出
+    let hitX = 0, hitY = 0;
+    if(state.x < 0){ state.x = 0; hitX = -1; }
+    else if(state.x > canvas.width - state.SW){ state.x = canvas.width - state.SW; hitX = +1; }
+
+    if(state.y < 0){ state.y = 0; hitY = -1; }
+    else if(state.y > canvas.height - state.SH){ state.y = canvas.height - state.SH; hitY = +1; }
+
+    // 衝突応答
+    if(hitX !== 0 || hitY !== 0){
+      if(state.mode === "reflect"){
+        if(hitX !== 0) state.vx = -state.vx;
+        if(hitY !== 0) state.vy = -state.vy;
+
+        // 微回転
+        const rot = randomIn(-radMax(), radMax());
+        let [rvx,rvy] = rotate(state.vx, state.vy, rot);
+
+        // 速度の微調整
+        const s = len(rvx,rvy);
+        const jitter = randomIn(-20, 20); // お好みで
+        const s2 = clamp(s*alpha() + jitter, smin(), smax());
+        const [nx,ny] = normalize(rvx,rvy);
+        state.vx = nx*s2; state.vy = ny*s2;
+      } else {
+        // 内側向きランダム：衝突法線合成（角なら両方）
+        const nx = (hitX<0? -1 : hitX>0? +1 : 0);
+        const ny = (hitY<0? -1 : hitY>0? +1 : 0);
+        const [rvx,rvy] = randomDirInside(nx,ny, smin(), smax());
+        state.vx = rvx; state.vy = rvy;
+      }
+    }
+
+    // 描画
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // 影
+    ctx.save();
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.ellipse(state.x + state.SW/2, state.y + state.SH + 8, state.SW*0.4, state.SH*0.18, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+
+    // スプライト
+    if(sprite.complete && sprite.naturalWidth>0){
+      ctx.drawImage(sprite, state.x, state.y, state.SW, state.SH);
+    } else {
+      // 画像未読込のフォールバック矩形
+      ctx.fillStyle = "#46a6ff";
+      ctx.fillRect(state.x, state.y, state.SW, state.SH);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  sprite.onload = init;
+  syncUI();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
+
+実装ポイントの要約
+
+境界反射は「法線に対し入射角=反射角」。UIでは反射後に少しランダム回転＋速度再サンプルを入れると“生っぽさ”。
+
+ランダム折返しを強めたい場合は、反射せず「内側半平面へ向くランダム方向」をサンプル。
+
+埋まり込み防止として、衝突直後に座標をクランプし、dt を上限でクリップ。
+
+角同時衝突は x/y 両成分を処理（反射 or ランダム化の両方）。
+
+この仕様＆コードをベースに、スプライト複数・重なり判定・減速/加速・Easing 等も簡単に拡張できます。
+
+あなた:
+例えば、画像を５つほど設定したらいい感じのサイズ感で、それぞれがランダムな動きをするってのは可能？
+
+
+やりたいことは左右同じ大きさの枠を用意して、それぞれ同様の動きをさせる。
+そして、左は６つ、右は５つの画像を動かし、「右に足りない画像は何か」という間違い探しライクなゲームを作りたい。単純に画像さえフォルダに準備すれば、それぞれが90秒ランダムに動き続けるっていうプログラムを実装させたい。canvaで編集するから、あらかじめ90秒の動画を出力してキャンバスに挿入する方がいいかな？
+ChatGPT:
+思考時間: 52s
+
+はい、可能です。要件を満たす完成版スクリプト（Python + MoviePy）を用意しました。フォルダに画像を入れて実行すると、左6枚／右5枚が各パネル内で90秒間ランダム移動し、H.264/MP4の動画を生成します。右は左から1枚だけ欠けた構成になるので、そのままCanvaに挿入して「右に足りない画像はどれ？」の間違い探しに使えます。サイズ感は自動で“いい感じ”に揃えます（左右で統一）。
+
+使い方（要約）
+
+Python 3.9+ を準備
+
+依存をインストール
+
+pip install pillow moviepy numpy
+# ffmpeg が未導入なら別途インストール（mac: brew install ffmpeg 等）
+
+
+任意の画像（6枚以上推奨）を ./images に置く（PNG/JPG可、背景透過OK）
+
+実行
+
+python make_bounce_spotdiff.py \
+  --images ./images \
+  --out ./bounce_spotdiff_90s.mp4 \
+  --duration 90 \
+  --fps 30 \
+  --width 1920 --height 1080 \
+  --left-count 6 --right-count 5 \
+  --seed 42
+
+
+出力された bounce_spotdiff_90s.mp4 をCanvaへ挿入
+
+スクリプト全文（省略なし）
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+左右2パネル（左6 / 右5 など）で画像がランダムに動く90秒動画を生成。
+右は左から1枚だけ欠ける構成＝「右に足りない画像はどれ？」の間違い探し用。
+
+特徴
+- 画像フォルダを渡すだけでOK（PNG/JPG対応、透過も反映）
+- 画像サイズは“いい感じ”になるよう自動スケール（左右で統一）
+- 反射バウンス（DVDロゴ的）で滑らかに動作
+- 生成先は H.264/MP4（Canva向け）
+- 乱数シード指定で再現性確保
+
+依存: pillow, moviepy, numpy（+ ffmpeg runtime）
+"""
+
+import os
+import math
+import random
+import argparse
+from typing import List, Tuple
+import numpy as np
+from PIL import Image, ImageOps
+from moviepy.editor import VideoClip
+from moviepy.video.io.ffmpeg_writer import FFMPEG_VideoWriter
+
+# ---------- ユーティリティ ----------
+
+VALID_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+def list_images(dir_path: str) -> List[str]:
+    files = []
+    for name in sorted(os.listdir(dir_path)):
+        ext = os.path.splitext(name)[1].lower()
+        if ext in VALID_EXTS:
+            files.append(os.path.join(dir_path, name))
+    return files
+
+def clamp(x, lo, hi):
+    return max(lo, min(hi, x))
+
+def reflect_1d(p0: float, v: float, t: float, lo: float, hi: float) -> float:
+    """
+    区間[lo, hi] で反射し続ける位置を解析的に算出（三角波）。
+    p0: 初期位置
+    v: 速度（px/s）
+    t: 時刻（秒）
+    lo, hi: 可動範囲（両端含む）
+    """
+    L = hi - lo
+    if L <= 0:
+        return lo
+    s = (p0 - lo) + v * t
+    # 2Lでの周期
+    m = s % (2 * L)
+    if m < 0:
+        m += 2 * L
+    return lo + (m if m <= L else (2 * L - m))
+
+def compute_scale_for_target_area(img_w: int, img_h: int, target_area: float) -> float:
+    """
+    画像の面積を target_area に近づけるスケール係数を返す（アスペクト比維持）。
+    """
+    if img_w <= 0 or img_h <= 0:
+        return 1.0
+    current_area = img_w * img_h
+    if current_area <= 0:
+        return 1.0
+    s = math.sqrt(target_area / current_area)
+    return s
+
+def load_image_rgba(path: str) -> Image.Image:
+    im = Image.open(path)
+    im = ImageOps.exif_transpose(im)  # 向き補正
+    return im.convert("RGBA")
+
+# ---------- スプライト定義 ----------
+
+class Sprite:
+    def __init__(
+        self,
+        img_rgba: Image.Image,
+        panel_bounds: Tuple[int,int,int,int],  # (x0, y0, x1, y1) 内側矩形
+        init_pos: Tuple[float,float],
+        velocity: Tuple[float,float],
+        scale: float,
+    ):
+        self.panel_x0, self.panel_y0, self.panel_x1, self.panel_y1 = panel_bounds
+        # スケール適用
+        w0, h0 = img_rgba.size
+        self.w = max(1, int(round(w0 * scale)))
+        self.h = max(1, int(round(h0 * scale)))
+        self.img = img_rgba.resize((self.w, self.h), Image.LANCZOS)
+
+        # スプライトの「左上」を動かすので、可動範囲をスプライトサイズ分だけ狭める
+        self.min_x = self.panel_x0
+        self.max_x = self.panel_x1 - self.w
+        self.min_y = self.panel_y0
+        self.max_y = self.panel_y1 - self.h
+
+        # 初期位置は範囲内にクランプ
+        ix, iy = init_pos
+        self.x0 = clamp(ix, self.min_x, self.max_x)
+        self.y0 = clamp(iy, self.min_y, self.max_y)
+
+        self.vx, self.vy = velocity
+
+    def pos_at(self, t: float) -> Tuple[float,float]:
+        x = reflect_1d(self.x0, self.vx, t, self.min_x, self.max_x)
+        y = reflect_1d(self.y0, self.vy, t, self.min_y, self.max_y)
+        return x, y
+
+# ---------- メイン描画 ----------
+
+def compose_frame(
+    t: float,
+    width: int, height: int,
+    left_sprites: List[Sprite],
+    right_sprites: List[Sprite],
+    bg_color=(16,20,28),
+    divider_color=(240,240,240),
+    divider_width=4,
+    pad=24,
+    show_framebox=False
+) -> np.ndarray:
+    """
+    時刻tのフレームを合成して返す（RGB uint8）
+    """
+    # 背景
+    canvas = Image.new("RGB", (width, height), bg_color)
+    draw = canvas
+
+    # パネル矩形（ガイドや淡い背景を入れたい場合はここで）
+    if show_framebox:
+        # うっすら枠
+        from PIL import ImageDraw
+        dr = ImageDraw.Draw(draw)
+        dr.rectangle([pad, pad, width//2 - pad, height - pad], outline=(70,90,120), width=2)
+        dr.rectangle([width//2 + pad, pad, width - pad, height - pad], outline=(70,90,120), width=2)
+
+    # 左右スプライト描画
+    for sp in left_sprites:
+        x, y = sp.pos_at(t)
+        canvas.paste(sp.img, (int(x), int(y)), sp.img)
+
+    for sp in right_sprites:
+        x, y = sp.pos_at(t)
+        canvas.paste(sp.img, (int(x), int(y)), sp.img)
+
+    # センターの仕切り線
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(draw)
+    dr.rectangle([width//2 - divider_width//2, pad, width//2 + divider_width//2, height - pad], fill=divider_color)
+
+    return np.array(canvas, dtype=np.uint8)
+
+# ---------- セットアップ ----------
+
+def build_sprites(
+    img_paths_left: List[str],
+    img_paths_right: List[str],
+    W: int, H: int,
+    pad: int,
+    speed_min: float,
+    speed_max: float,
+    occupancy_ratio: float,
+    seed: int
+) -> Tuple[List[Sprite], List[Sprite]]:
+    """
+    左右パネルのSprite配列を作る。
+    サイズ感は左右で統一するため、左パネルの枚数を基準にスケールを決める。
+    """
+    random.seed(seed)
+
+    left_panel = (pad, pad, W//2 - pad, H - pad)
+    right_panel = (W//2 + pad, pad, W - pad, H - pad)
+
+    panel_w = (W//2 - 2*pad)
+    panel_h = (H - 2*pad)
+    panel_area = max(1, panel_w * panel_h)
+
+    n_left = len(img_paths_left)
+    n_right = len(img_paths_right)
+    if n_left == 0 or n_right == 0:
+        raise ValueError("画像が不足しています。")
+
+    # 左パネルの枚数を基準に、1枚あたりの目標面積を算出
+    # occupancy_ratio は「パネルに占める総スプライト面積の比率」
+    # 例: 0.28 → 28% をスプライトで占有（重なりは考慮せず目安）
+    target_area_per_sprite = (panel_area * occupancy_ratio) / n_left
+
+    # 画像をロード（RGBA）してスケールを揃える
+    def make_sprites(paths: List[str], panel_bounds) -> List[Sprite]:
+        sprites = []
+        for p in paths:
+            im = load_image_rgba(p)
+            s = compute_scale_for_target_area(im.width, im.height, target_area_per_sprite)
+
+            # 速度（方向一様・速さは[min,max]）
+            ang = random.uniform(0, 2*math.pi)
+            spd = random.uniform(speed_min, speed_max)
+            vx = math.cos(ang) * spd
+            vy = math.sin(ang) * spd
+
+            # 初期位置（均一分布、重なりは許容）
+            x0 = random.uniform(panel_bounds[0], panel_bounds[2] - max(1,int(round(im.width*s))))
+            y0 = random.uniform(panel_bounds[1], panel_bounds[3] - max(1,int(round(im.height*s))))
+
+            sprites.append(Sprite(
+                img_rgba=im,
+                panel_bounds=panel_bounds,
+                init_pos=(x0, y0),
+                velocity=(vx, vy),
+                scale=s
+            ))
+        return sprites
+
+    left_sprites = make_sprites(img_paths_left, left_panel)
+    right_sprites = make_sprites(img_paths_right, right_panel)
+    return left_sprites, right_sprites
+
+# ---------- エントリポイント ----------
+
+def main():
+    ap = argparse.ArgumentParser(description="左右2パネルで画像がランダムバウンスする間違い探し動画を生成")
+    ap.add_argument("--images", type=str, required=True, help="画像フォルダ（6枚以上推奨）")
+    ap.add_argument("--out", type=str, default="./bounce_spotdiff_90s.mp4", help="出力MP4パス")
+    ap.add_argument("--duration", type=float, default=90.0, help="動画秒数（例: 90）")
+    ap.add_argument("--fps", type=int, default=30, help="フレームレート（30推奨。60も可）")
+    ap.add_argument("--width", type=int, default=1920, help="動画幅（例: 1920）")
+    ap.add_argument("--height", type=int, default=1080, help="動画高（例: 1080）")
+    ap.add_argument("--left-count", type=int, default=6, help="左パネルの画像枚数（例: 6）")
+    ap.add_argument("--right-count", type=int, default=5, help="右パネルの画像枚数（例: 5）")
+    ap.add_argument("--speed-min", type=float, default=120.0, help="最低速度 px/s（例: 120）")
+    ap.add_argument("--speed-max", type=float, default=280.0, help="最高速度 px/s（例: 280）")
+    ap.add_argument("--pad", type=int, default=36, help="外枠パディング（px）")
+    ap.add_argument("--occupancy", type=float, default=0.28, help="パネル占有率（0.2〜0.4推奨）")
+    ap.add_argument("--seed", type=int, default=42, help="乱数シード（再現用）")
+    ap.add_argument("--show-framebox", action="store_true", help="パネル枠をうっすら表示（デバッグ用）")
+    args = ap.parse_args()
+
+    assert args.left_count >= 1
+    assert 0 <= args.right_count < args.left_count, "右は左より少なくしてください（間違い探し用）"
+    assert args.width >= 480 and args.height >= 270
+
+    img_paths = list_images(args.images)
+    if len(img_paths) < args.left_count:
+        raise RuntimeError(f"画像が不足: {len(img_paths)}枚（最低 {args.left_count} 枚必要）")
+
+    random.seed(args.seed)
+    chosen = random.sample(img_paths, args.left_count)  # 左用に採用する画像6枚など
+    missing_idx = random.randrange(args.left_count)      # 右から欠く1枚
+    missing_path = chosen[missing_idx]
+    right_list = [p for i,p in enumerate(chosen) if i != missing_idx]
+
+    # どれが欠けているかログ表示
+    print("=== 左（基準）に使う画像 ===")
+    for p in chosen:
+        print("L:", os.path.basename(p))
+    print("=== 右（欠けている1枚） ===")
+    print("Missing on right:", os.path.basename(missing_path))
+
+    # スプライト構築
+    left_sprites, right_sprites = build_sprites(
+        img_paths_left=chosen,
+        img_paths_right=right_list,
+        W=args.width, H=args.height,
+        pad=args.pad,
+        speed_min=args.speed_min,
+        speed_max=args.speed_max,
+        occupancy_ratio=args.occupancy,
+        seed=args.seed
+    )
+
+    # VideoClip 生成
+    duration = float(args.duration)
+    fps = int(args.fps)
+    W, H = args.width, args.height
+
+    def make_frame(t):
+        frame = compose_frame(
+            t=t,
+            width=W, height=H,
+            left_sprites=left_sprites,
+            right_sprites=right_sprites,
+            pad=args.pad,
+            show_framebox=args.show_framebox
+        )
+        return frame
+
+    clip = VideoClip(make_frame, duration=duration)
+
+    # 出力設定（H.264, yuv420p, 8bit）
+    # bitrateは自動に任せるか適当に設定（高品質にしたければビットレート上げる）
+    print(f"Rendering to {args.out} (fps={fps}, duration={duration}s, size={W}x{H}) ...")
+    clip.write_videofile(
+        args.out,
+        fps=fps,
+        codec="libx264",
+        audio=False,
+        preset="medium",
+        threads=os.cpu_count() or 4,
+        ffmpeg_params=["-pix_fmt", "yuv420p"]
+    )
+    print("Done.")
+
+if __name__ == "__main__":
+    main()
+
+設計メモ（要点）
+
+反射運動は解析式（三角波）で算出しているため、フレーム落ちやdt依存がなく滑らか。
+
+サイズ感はパネル面積×占有率から1枚あたりの目標面積を計算し、各画像をアスペクト維持でスケール。左右で統一。
+
+右は欠け：左で選んだ画像から1枚だけ外す。--seed で再現可能。
+
+重なりは許容（“ごちゃごちゃ動く”良さを優先）。避けたければ初期配置の簡易衝突回避を加えるだけで拡張可。
+
+出力は MP4(H.264) なので Canva互換。30fpsで十分。60fpsにするとファイルサイズが大きくなります。
+
+よくある拡張
+
+当たり判定を弱める微ランダム（反射時に速度方向へ微小ノイズ注入）
+
+開始・終了3秒フェードや残り時間テロップ
+
+欠ける画像を固定（--seed と missing_idx をオプション化）
+
+BGM合成（moviepyのAudioFileClipで追加）
+
+必要なら、**ブラウザ版（HTML + Canvas + MediaRecorderで90秒WebMを出力）**や、当たり判定にランダム回転を入れるバージョンも用意します。どちらが良いか言ってください。
